@@ -391,6 +391,25 @@ class RoleBasedAccessControlTest {
     }
 
     /**
+     * The deploy checks this endpoint with no token, so it has to be open - but only it. The
+     * permitAll in SecurityConfig names the health path exactly, and this pins that nobody
+     * widens it to {@code /actuator/**} later, which would open every endpoint a future
+     * exposure change adds.
+     */
+    @Test
+    @DisplayName("the health endpoint is public and says only UP; the rest of /actuator is not")
+    void healthEndpointIsPublicAndNothingElseIs() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                // show-details=never: no component breakdown naming the database.
+                .andExpect(jsonPath("$.components").doesNotExist());
+
+        mockMvc.perform(get("/actuator")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+    }
+
+    /**
      * The profile endpoints are the one place a team member may write to a {@code users} row,
      * so both halves of that need pinning: the endpoint must be reachable by a member, and it
      * must not be a second way to do what {@code /api/users} exists to control.
