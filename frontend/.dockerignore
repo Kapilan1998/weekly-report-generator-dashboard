@@ -1,0 +1,13 @@
+# node_modules is rebuilt inside the image by `npm ci` for Linux. Copying the Windows one in
+# would bring the wrong native binaries (rolldown, lightningcss, tailwind's oxide).
+node_modules
+dist
+dist-ssr
+.env
+.env.*
+*.local
+.vscode
+.idea
+*.log
+Dockerfile
+.dockerignore
