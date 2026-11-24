@@ -1,0 +1,16 @@
+# Keeps the build context small, and - more importantly - keeps local secrets out of it.
+# config/application.properties holds a real Gemini key and must never reach an image.
+config/
+target/
+.mvn/
+mvnw
+mvnw.cmd
+.idea/
+.vscode/
+*.iml
+HELP.md
+.git
+.gitignore
+.gitattributes
+Dockerfile
+.dockerignore
