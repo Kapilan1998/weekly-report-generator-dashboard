@@ -1,0 +1,63 @@
+# nginx for the SPA. A template: ${BACKEND_URL} is filled in from the environment when the
+# container starts (see the Dockerfile). Every other $ is nginx's own variable.
+
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    server_tokens off;
+    # Report payloads are text; nothing legitimate comes close to this.
+    client_max_body_size 1m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # Inherited by every location below, because none of them uses add_header itself (an
+    # add_header inside a location silently discards all of these - which is why caching is
+    # set with `expires` rather than add_header Cache-Control).
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # Docker's internal DNS. Paired with the variable in proxy_pass below, it makes nginx
+    # look the backend up again every 10s instead of once at start-up - so when a deploy
+    # replaces the backend container and it comes back on a new IP, nginx follows it rather
+    # than answering 502 until it is restarted too.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    # The API. Passed through with its /api prefix intact (a proxy_pass built from a
+    # variable, with no URI part, forwards the request URI unchanged).
+    # /actuator is deliberately NOT proxied: the health endpoint is for the server itself,
+    # not for the internet.
+    location /api/ {
+        set $backend_upstream ${BACKEND_URL};
+        proxy_pass $backend_upstream;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # The AI assistant waits on Gemini, with retries, for up to a few minutes in the worst
+        # case. nginx's 60s default would cut it off mid-answer.
+        proxy_read_timeout 180s;
+    }
+
+    # Vite puts content-hashed files here: a changed file gets a new name, so they can be
+    # cached for good.
+    location /assets/ {
+        expires max;
+        try_files $uri =404;
+    }
+
+    # Everything else is the SPA. Unknown paths fall back to index.html so React Router can
+    # handle a refresh on /reports/12. index.html itself is never cached, so a deploy is
+    # picked up on the next page load.
+    location / {
+        expires -1;
+        try_files $uri $uri/ /index.html;
+    }
+}

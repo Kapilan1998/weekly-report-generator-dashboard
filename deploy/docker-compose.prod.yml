@@ -1,0 +1,46 @@
+# Production stack on the app EC2 server: the two images from ECR. There is no database
+# service - the backend connects to RDS, whose address is in app.env.
+#
+# Lives on the server as /opt/weekly-report/docker-compose.yml. Jenkins copies a fresh one
+# there on every deploy, and deploy.sh runs it. Two files feed it, for two different jobs:
+#
+#   release.env  WHICH images to run (ECR_REGISTRY, IMAGE_TAG). Written by deploy.sh on
+#                every deploy; the previous one is kept for rollback. Used only to fill in
+#                ${...} below, never passed into a container.
+#   app.env      HOW the app runs (database, JWT secret, Gemini key). Created by hand once
+#                (template: deploy/app.env.example) and never touched by Jenkins, so secrets
+#                never pass through the build server.
+
+name: weekly-report
+
+services:
+  backend:
+    image: ${ECR_REGISTRY:?ECR_REGISTRY not set - run via deploy.sh}/weekly-report-backend:${IMAGE_TAG:?IMAGE_TAG not set - run via deploy.sh}
+    # A fixed name, so deploy.sh can read its health status with docker inspect.
+    container_name: weekly-report-backend
+    env_file: app.env
+    restart: unless-stopped
+    # A t3.small has 2 GB. The JVM sizes its heap at 75% of this limit (see the Dockerfile).
+    mem_limit: 1g
+    ports:
+      # Bound to the server's loopback only: reachable by deploy.sh's health check, not from
+      # the internet. Public traffic reaches the API through nginx on port 80.
+      - "127.0.0.1:8080:8080"
+    logging: &logging
+      # Docker's default log driver grows without bound and would eventually fill the disk.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    image: ${ECR_REGISTRY}/weekly-report-frontend:${IMAGE_TAG}
+    container_name: weekly-report-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 128m
+    ports:
+      - "80:80"
+    logging: *logging
